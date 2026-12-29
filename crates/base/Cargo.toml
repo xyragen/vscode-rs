@@ -1,0 +1,10 @@
+[package]
+name = "vscode-base"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "Port of src/vs/base to Rust, with Microsoft telemetry removed."
+
+[lib]
+name = "vscode_base"
+path = "src/lib.rs"
