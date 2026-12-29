@@ -11,5 +11,6 @@
 //! Port of src/vs/base/common.
 
 pub mod errors;
+pub mod event;
 pub mod functional;
 pub mod lifecycle;
