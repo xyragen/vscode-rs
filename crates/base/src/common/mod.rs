@@ -19,4 +19,5 @@ pub mod event;
 pub mod functional;
 pub mod hash;
 pub mod lifecycle;
+pub mod map;
 pub mod uuid;
