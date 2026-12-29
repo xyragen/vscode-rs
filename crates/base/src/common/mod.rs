@@ -11,14 +11,20 @@
 //! Port of src/vs/base/common.
 
 pub mod arrays;
+pub mod assert;
 pub mod cancellation;
 pub mod collections;
 pub mod comparers;
+pub mod equals;
 pub mod errors;
 pub mod event;
 pub mod functional;
 pub mod hash;
+pub mod lazy;
 pub mod lifecycle;
+pub mod linked_list;
 pub mod map;
 pub mod platform;
+pub mod sequence;
+pub mod stopwatch;
 pub mod uuid;
