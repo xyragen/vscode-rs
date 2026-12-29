@@ -10,7 +10,9 @@
 
 //! Port of src/vs/base/common.
 
+pub mod arrays;
 pub mod cancellation;
+pub mod collections;
 pub mod errors;
 pub mod event;
 pub mod functional;
