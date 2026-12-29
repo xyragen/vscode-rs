@@ -16,4 +16,6 @@ pub mod collections;
 pub mod errors;
 pub mod event;
 pub mod functional;
+pub mod hash;
 pub mod lifecycle;
+pub mod uuid;
