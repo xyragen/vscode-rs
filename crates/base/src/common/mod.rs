@@ -1,0 +1,15 @@
+// Copyright (C) 2026 Xyragen
+// Proprietary Software
+// All Rights Reserved.
+//
+// Use of this software is permitted only as authorized
+// under an applicable license agreement.
+//
+// Unauthorized copying, modification, or redistribution
+// of the source code is prohibited.
+
+//! Port of src/vs/base/common.
+
+pub mod errors;
+pub mod functional;
+pub mod lifecycle;
