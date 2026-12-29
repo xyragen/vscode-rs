@@ -13,6 +13,7 @@
 pub mod arrays;
 pub mod cancellation;
 pub mod collections;
+pub mod comparers;
 pub mod errors;
 pub mod event;
 pub mod functional;
