@@ -15,15 +15,15 @@ ported.
 | cancellation.ts | cancellation.rs |
 | collections.ts | collections.rs |
 | comparers.ts | comparers.rs |
-| equals.ts | equals.rs (typed helpers only) |
+| equals.ts | equals.rs |
 | errors.ts | errors.rs |
-| event.ts | event.rs (core, timers, relay, multiplexer, buffer) |
+| event.ts | event.rs (core, timers, relay, multiplexer, buffer, chain, async emitter, promise and raw emitter bridges) |
 | functional.ts | functional.rs |
 | hash.ts | hash.rs |
 | lazy.ts | lazy.rs |
 | lifecycle.ts | lifecycle.rs |
 | linkedList.ts | linked_list.rs |
-| map.ts | map.rs (all containers without URI keys) |
+| map.ts | map.rs |
 | marshallingIds.ts | marshalling_ids.rs |
 | path.ts | path.rs |
 | platform.ts | platform.rs |
@@ -41,10 +41,10 @@ ported.
 - `LinkedList::unshift` and `push` return handles; use `remove` to remove entries.
 - `path.rs` argument type checks are not ported, and indices count Unicode scalar values instead of UTF-16 code units. Current directories come from the process environment.
 - `uri.rs` constructors that throw in TypeScript return `Result<URI, UriError>`. `UriChange` uses `Some("")` to clear a component, and `URI::revive` takes serialized `UriState` only. The runtime type guards `isUri` and `isUriComponents` and the `UriDto` mapped type are not ported.
+- `equals.rs` structural and JSON helpers operate on `JsonValue` instead of arbitrary values, because Rust has no object reflection.
+- `event.rs` `to_promise` returns an `EventPromise` future instead of a cancelable promise. `from_node_event_emitter` and `from_dom_event_emitter` use the `NodeEventEmitter` and `DomEventEmitter` traits, and the map callback takes no arguments. `chain` uses the typed `ChainableSynthesis` builder. `split` returns two events of the same value type. The observable bridge helpers (`fromObservable`, `fromObservableLight`) are not ported until the observable module lands.
 
 ## Next files in src/vs/base/common
 
-- map.ts remainder: ResourceMap, ResourceSet, NKeyMap, DisposableResourceMap
-- event.ts remainder: AsyncEmitter, chain, split, toPromise, observable bridges
-- equals.ts remainder: structuralEquals, getStructuralKey, jsonStringifyEquals
-- The rest of src/vs: platform, editor, workbench, code, server, sessions
+- event.ts remainder: EventBufferer, DebounceEmitter, MicrotaskEmitter, leak warning helpers, observable bridges
+- observable.ts and the rest of src/vs: platform, editor, workbench, code, server, sessions
