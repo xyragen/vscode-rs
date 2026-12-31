@@ -72,6 +72,7 @@ ported.
 | sseParser.ts | sse_parser.rs |
 | stopwatch.ts | stopwatch.rs |
 | strings.ts | strings.rs |
+| ternarySearchTree.ts | ternary_search_tree.rs |
 | tfIdf.ts | tf_idf.rs |
 | themables.ts | themables.rs |
 | uint.ts | uint.rs |
@@ -114,5 +115,5 @@ layer and then platform, editor, workbench, code, server and sessions.
 - event.ts remainder: EventBufferer, DebounceEmitter, MicrotaskEmitter, leak warning helpers, observable bridges
 - observable.ts (the file imports observableInternal, which needs its own folder port)
 - Remaining base/common modules, for example async.ts, types.ts, normalization.ts,
-  ternarySearchTree.ts, filters.ts, fuzzyScorer.ts, glob.ts, stream.ts,
+  filters.ts, fuzzyScorer.ts, glob.ts, stream.ts,
   keyCodes.ts, paging.ts, validation.ts
