@@ -9,13 +9,13 @@
 // of the source code is prohibited.
 
 //! Port of src/vs/base/common/map.ts.
-//!
-//! The port covers every container that does not depend on the URI type. `ResourceMap`,
-//! `ResourceSet`, `DisposableResourceMap` and `NKeyMap` follow with the URI port.
 
 use std::collections::{HashMap, HashSet};
-use std::fmt::Display;
-use std::hash::Hash;
+use std::fmt::{self, Display};
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+
+use crate::common::uri::URI;
 
 /// Returns the value stored for the key, or inserts and returns the given value.
 pub fn get_or_set<K: Eq + Hash, V: Clone>(map: &mut HashMap<K, V>, key: K, value: V) -> V {
@@ -809,6 +809,484 @@ impl<K: Eq + Hash, V: Eq + Hash> SetMap<K, V> {
     }
 }
 
+/// Function that maps a resource to a comparison key.
+pub type ResourceMapKeyFn = Arc<dyn Fn(&URI) -> String + Send + Sync>;
+
+fn default_resource_key(resource: &URI) -> String {
+    resource.to_string(false)
+}
+
+/// Map from resources to values. Resources are compared by their string form unless a custom key
+/// function is given.
+pub struct ResourceMap<T> {
+    map: HashMap<String, (URI, T)>,
+    to_key: ResourceMapKeyFn,
+}
+
+impl<T> Default for ResourceMap<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T> ResourceMap<T> {
+    /// Creates an empty map that keys resources by their string form.
+    pub fn new() -> Self {
+        Self {
+            map: HashMap::new(),
+            to_key: Arc::new(default_resource_key),
+        }
+    }
+
+    /// Creates an empty map that keys resources with the given function.
+    pub fn with_key(to_key: ResourceMapKeyFn) -> Self {
+        Self {
+            map: HashMap::new(),
+            to_key,
+        }
+    }
+
+    /// Creates a map from the given entries.
+    pub fn from_entries(entries: Vec<(URI, T)>, to_key: Option<ResourceMapKeyFn>) -> Self {
+        let mut result = match to_key {
+            Some(to_key) => Self::with_key(to_key),
+            None => Self::new(),
+        };
+        for (resource, value) in entries {
+            result.set(resource, value);
+        }
+        result
+    }
+
+    fn key(&self, resource: &URI) -> String {
+        (self.to_key)(resource)
+    }
+
+    /// Stores a value for the resource.
+    pub fn set(&mut self, resource: URI, value: T) {
+        let key = self.key(&resource);
+        self.map.insert(key, (resource, value));
+    }
+
+    /// Returns the value for the resource.
+    pub fn get(&self, resource: &URI) -> Option<&T> {
+        let key = self.key(resource);
+        self.map.get(&key).map(|(_, value)| value)
+    }
+
+    /// Returns true when the resource exists.
+    pub fn has(&self, resource: &URI) -> bool {
+        let key = self.key(resource);
+        self.map.contains_key(&key)
+    }
+
+    /// Returns the number of entries.
+    pub fn size(&self) -> usize {
+        self.map.len()
+    }
+
+    /// Removes all entries.
+    pub fn clear(&mut self) {
+        self.map.clear();
+    }
+
+    /// Removes the resource and returns true when it existed.
+    pub fn delete(&mut self, resource: &URI) -> bool {
+        let key = self.key(resource);
+        self.map.remove(&key).is_some()
+    }
+
+    /// Calls the callback for every entry with the value and the original resource.
+    pub fn for_each<F: FnMut(&T, &URI)>(&self, mut callback: F) {
+        for (_, (resource, value)) in &self.map {
+            callback(value, resource);
+        }
+    }
+
+    /// Returns all values.
+    pub fn values(&self) -> Vec<&T> {
+        self.map.values().map(|(_, value)| value).collect()
+    }
+
+    /// Returns all resources.
+    pub fn keys(&self) -> Vec<&URI> {
+        self.map.values().map(|(resource, _)| resource).collect()
+    }
+
+    /// Returns all resource and value pairs.
+    pub fn entries(&self) -> Vec<(&URI, &T)> {
+        self.map.values().map(|(resource, value)| (resource, value)).collect()
+    }
+}
+
+impl<T: Clone> ResourceMap<T> {
+    /// Creates a copy of another map, optionally with a new key function.
+    pub fn from_map(other: &ResourceMap<T>, to_key: Option<ResourceMapKeyFn>) -> Self {
+        match to_key {
+            None => Self {
+                map: other.map.clone(),
+                to_key: other.to_key.clone(),
+            },
+            Some(to_key) => {
+                let mut result = Self::with_key(to_key);
+                for (resource, value) in other.map.values() {
+                    result.set(resource.clone(), value.clone());
+                }
+                result
+            }
+        }
+    }
+}
+
+/// Set of resources. Resources are compared by their string form unless a custom key function is
+/// given.
+pub struct ResourceSet {
+    map: ResourceMap<URI>,
+}
+
+impl Default for ResourceSet {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ResourceSet {
+    /// Creates an empty set that keys resources by their string form.
+    pub fn new() -> Self {
+        Self {
+            map: ResourceMap::new(),
+        }
+    }
+
+    /// Creates an empty set that keys resources with the given function.
+    pub fn with_key(to_key: ResourceMapKeyFn) -> Self {
+        Self {
+            map: ResourceMap::with_key(to_key),
+        }
+    }
+
+    /// Creates a set that contains the given resources.
+    pub fn from_uris(resources: Vec<URI>, to_key: Option<ResourceMapKeyFn>) -> Self {
+        let mut result = match to_key {
+            Some(to_key) => Self::with_key(to_key),
+            None => Self::new(),
+        };
+        for resource in resources {
+            result.add(resource);
+        }
+        result
+    }
+
+    /// Returns the number of resources.
+    pub fn size(&self) -> usize {
+        self.map.size()
+    }
+
+    /// Adds a resource.
+    pub fn add(&mut self, value: URI) {
+        self.map.set(value.clone(), value);
+    }
+
+    /// Removes all resources.
+    pub fn clear(&mut self) {
+        self.map.clear();
+    }
+
+    /// Removes the resource and returns true when it existed.
+    pub fn delete(&mut self, value: &URI) -> bool {
+        self.map.delete(value)
+    }
+
+    /// Calls the callback for every resource.
+    pub fn for_each<F: FnMut(&URI)>(&self, mut callback: F) {
+        self.map.for_each(|_, resource| callback(resource));
+    }
+
+    /// Returns true when the resource exists.
+    pub fn has(&self, value: &URI) -> bool {
+        self.map.has(value)
+    }
+
+    /// Returns all resources.
+    pub fn keys(&self) -> Vec<&URI> {
+        self.map.keys()
+    }
+
+    /// Returns all resources. Same as [`ResourceSet::keys`].
+    pub fn values(&self) -> Vec<&URI> {
+        self.map.keys()
+    }
+
+    /// Returns all resource pairs. Each entry contains the resource twice.
+    pub fn entries(&self) -> Vec<(&URI, &URI)> {
+        self.map.entries()
+    }
+}
+
+/// Key of an [`NKeyMap`]. Mirrors the JavaScript primitive key types string, boolean and number.
+#[derive(Debug, Clone)]
+pub enum NKey {
+    String(String),
+    Bool(bool),
+    Number(f64),
+}
+
+impl PartialEq for NKey {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (NKey::String(a), NKey::String(b)) => a == b,
+            (NKey::Bool(a), NKey::Bool(b)) => a == b,
+            (NKey::Number(a), NKey::Number(b)) => a.to_bits() == b.to_bits(),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for NKey {}
+
+impl Hash for NKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match self {
+            NKey::String(value) => {
+                0u8.hash(state);
+                value.hash(state);
+            }
+            NKey::Bool(value) => {
+                1u8.hash(state);
+                value.hash(state);
+            }
+            NKey::Number(value) => {
+                2u8.hash(state);
+                value.to_bits().hash(state);
+            }
+        }
+    }
+}
+
+impl Display for NKey {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NKey::String(value) => formatter.write_str(value),
+            NKey::Bool(value) => write!(formatter, "{}", value),
+            NKey::Number(value) => {
+                if value.is_finite() && value.fract() == 0.0 {
+                    write!(formatter, "{}", *value as i64)
+                } else {
+                    write!(formatter, "{}", value)
+                }
+            }
+        }
+    }
+}
+
+impl From<&str> for NKey {
+    fn from(value: &str) -> Self {
+        NKey::String(value.to_string())
+    }
+}
+
+impl From<String> for NKey {
+    fn from(value: String) -> Self {
+        NKey::String(value)
+    }
+}
+
+impl From<bool> for NKey {
+    fn from(value: bool) -> Self {
+        NKey::Bool(value)
+    }
+}
+
+impl From<f64> for NKey {
+    fn from(value: f64) -> Self {
+        NKey::Number(value)
+    }
+}
+
+impl From<i32> for NKey {
+    fn from(value: i32) -> Self {
+        NKey::Number(value as f64)
+    }
+}
+
+impl From<i64> for NKey {
+    fn from(value: i64) -> Self {
+        NKey::Number(value as f64)
+    }
+}
+
+impl From<usize> for NKey {
+    fn from(value: usize) -> Self {
+        NKey::Number(value as f64)
+    }
+}
+
+enum NKeyNode<T> {
+    Branch(HashMap<NKey, NKeyNode<T>>),
+    Leaf(T),
+}
+
+fn branch_mut<'a, T>(map: &'a mut HashMap<NKey, NKeyNode<T>>, key: &NKey) -> &'a mut HashMap<NKey, NKeyNode<T>> {
+    let node = map
+        .entry(key.clone())
+        .or_insert_with(|| NKeyNode::Branch(HashMap::new()));
+    if matches!(node, NKeyNode::Leaf(_)) {
+        *node = NKeyNode::Branch(HashMap::new());
+    }
+    match node {
+        NKeyNode::Branch(inner) => inner,
+        NKeyNode::Leaf(_) => unreachable!(),
+    }
+}
+
+fn delete_in<T>(map: &mut HashMap<NKey, NKeyNode<T>>, keys: &[NKey]) -> bool {
+    let Some((first, rest)) = keys.split_first() else {
+        return false;
+    };
+    if rest.is_empty() {
+        return map.remove(first).is_some();
+    }
+    let removed = match map.get_mut(first) {
+        Some(NKeyNode::Branch(inner)) => delete_in(inner, rest),
+        _ => return false,
+    };
+    if removed {
+        let is_empty = matches!(map.get(first), Some(NKeyNode::Branch(inner)) if inner.is_empty());
+        if is_empty {
+            map.remove(first);
+        }
+    }
+    removed
+}
+
+fn collect_node_values<'a, T>(map: &'a HashMap<NKey, NKeyNode<T>>, result: &mut Vec<&'a T>) {
+    for node in map.values() {
+        match node {
+            NKeyNode::Branch(inner) => collect_node_values(inner, result),
+            NKeyNode::Leaf(value) => result.push(value),
+        }
+    }
+}
+
+fn print_nkey_map<T: Display>(map: &HashMap<NKey, NKeyNode<T>>, depth: usize, result: &mut String) {
+    let indent = "  ".repeat(depth);
+    for (key, node) in map {
+        result.push_str(&format!("{}{}: ", indent, key));
+        match node {
+            NKeyNode::Branch(inner) => {
+                result.push('\n');
+                print_nkey_map(inner, depth + 1, result);
+            }
+            NKeyNode::Leaf(value) => {
+                result.push_str(&format!("{}\n", value));
+            }
+        }
+    }
+}
+
+/// Map that is addressable with an arbitrary number of keys. This avoids building a composite key
+/// for every lookup.
+pub struct NKeyMap<TValue> {
+    data: HashMap<NKey, NKeyNode<TValue>>,
+}
+
+impl<TValue> Default for NKeyMap<TValue> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<TValue> NKeyMap<TValue> {
+    /// Creates an empty map.
+    pub fn new() -> Self {
+        Self {
+            data: HashMap::new(),
+        }
+    }
+
+    /// Stores a value under the given keys. A call without keys does nothing.
+    pub fn set(&mut self, value: TValue, keys: &[NKey]) {
+        let Some((last, parents)) = keys.split_last() else {
+            return;
+        };
+        let mut current = &mut self.data;
+        for key in parents {
+            current = branch_mut(current, key);
+        }
+        current.insert(last.clone(), NKeyNode::Leaf(value));
+    }
+
+    /// Returns the value stored under the given keys.
+    pub fn get(&self, keys: &[NKey]) -> Option<&TValue> {
+        let Some((last, parents)) = keys.split_last() else {
+            return None;
+        };
+        let mut current = &self.data;
+        for key in parents {
+            match current.get(key) {
+                Some(NKeyNode::Branch(inner)) => current = inner,
+                _ => return None,
+            }
+        }
+        match current.get(last) {
+            Some(NKeyNode::Leaf(value)) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// Removes the value under the given keys and prunes empty branches.
+    pub fn delete(&mut self, keys: &[NKey]) -> bool {
+        delete_in(&mut self.data, keys)
+    }
+
+    /// Removes the values under the given keys. Without keys the whole map is cleared.
+    pub fn delete_all(&mut self, keys: &[NKey]) -> bool {
+        if keys.is_empty() {
+            let had_data = !self.data.is_empty();
+            self.data.clear();
+            return had_data;
+        }
+        self.delete(keys)
+    }
+
+    /// Removes everything.
+    pub fn clear(&mut self) {
+        self.data.clear();
+    }
+
+    /// Returns all values below the given keys.
+    pub fn get_all(&self, keys: &[NKey]) -> Vec<&TValue> {
+        let mut current = &self.data;
+        for key in keys {
+            match current.get(key) {
+                Some(NKeyNode::Branch(inner)) => current = inner,
+                Some(NKeyNode::Leaf(value)) => return vec![value],
+                None => return Vec::new(),
+            }
+        }
+        let mut result = Vec::new();
+        collect_node_values(current, &mut result);
+        result
+    }
+
+    /// Returns all values.
+    pub fn values(&self) -> Vec<&TValue> {
+        let mut result = Vec::new();
+        collect_node_values(&self.data, &mut result);
+        result
+    }
+
+    /// Returns a textual representation for debugging.
+    pub fn to_debug_string(&self) -> String
+    where
+        TValue: Display,
+    {
+        let mut result = String::new();
+        print_nkey_map(&self.data, 0, &mut result);
+        result
+    }
+}
+
 /// Returns true when both maps contain the same entries.
 pub fn maps_strict_equal_ignore_order<K: Eq + Hash, V: PartialEq>(
     a: &HashMap<K, V>,
@@ -988,6 +1466,103 @@ mod tests {
         map.add("b", 5);
         map.for_each(&"b", |value| seen.push(*value));
         assert_eq!(seen, vec![5]);
+    }
+
+    #[test]
+    fn resource_map_uses_string_keys_by_default() {
+        let mut map: ResourceMap<u32> = ResourceMap::new();
+        let first = URI::parse("file:///a/b", false).unwrap();
+        let second = URI::parse("file:///a/c", false).unwrap();
+        map.set(first.clone(), 1);
+        map.set(second.clone(), 2);
+        assert!(map.has(&first));
+        assert_eq!(map.get(&first), Some(&1));
+        assert_eq!(map.size(), 2);
+
+        let from_entries = ResourceMap::from_entries(
+            vec![(first.clone(), 10), (second.clone(), 20)],
+            None,
+        );
+        assert_eq!(from_entries.get(&second), Some(&20));
+
+        let copy = ResourceMap::from_map(&from_entries, None);
+        assert_eq!(copy.size(), 2);
+        assert_eq!(copy.get(&first), Some(&10));
+
+        let mut seen = Vec::new();
+        map.for_each(|value, resource| seen.push((*value, resource.to_string(false))));
+        assert_eq!(seen.len(), 2);
+        assert_eq!(map.keys().len(), 2);
+        assert_eq!(map.values().len(), 2);
+        assert_eq!(map.entries().len(), 2);
+
+        assert!(map.delete(&first));
+        assert!(!map.delete(&first));
+        map.clear();
+        assert_eq!(map.size(), 0);
+    }
+
+    #[test]
+    fn resource_map_custom_key_and_resource_set() {
+        let lower: ResourceMapKeyFn = Arc::new(|uri| uri.to_string(false).to_lowercase());
+        let mut map: ResourceMap<&str> = ResourceMap::with_key(lower.clone());
+        let upper = URI::parse("file:///A", false).unwrap();
+        let lower_uri = URI::parse("file:///a", false).unwrap();
+        map.set(upper.clone(), "first");
+        assert_eq!(map.get(&lower_uri), Some(&"first"));
+        assert!(map.has(&lower_uri));
+
+        let mut set = ResourceSet::from_uris(vec![upper.clone()], Some(lower));
+        assert!(set.has(&lower_uri));
+        set.add(lower_uri.clone());
+        assert_eq!(set.size(), 1);
+        assert_eq!(set.keys().len(), 1);
+        assert_eq!(set.values().len(), 1);
+        assert_eq!(set.entries().len(), 1);
+        let mut count = 0;
+        set.for_each(|_| count += 1);
+        assert_eq!(count, 1);
+        assert!(set.delete(&upper));
+        assert!(!set.has(&lower_uri));
+        set.clear();
+        assert_eq!(set.size(), 0);
+    }
+
+    #[test]
+    fn nkey_map_nested_keys() {
+        let mut map: NKeyMap<&str> = NKeyMap::new();
+        map.set("one", &[NKey::from("a"), NKey::from(1)]);
+        map.set("two", &[NKey::from("a"), NKey::from(2)]);
+        map.set("three", &[NKey::from("b"), NKey::from(true), NKey::from("x")]);
+
+        assert_eq!(map.get(&[NKey::from("a"), NKey::from(1)]), Some(&"one"));
+        assert_eq!(map.get(&[NKey::from("b"), NKey::from(true), NKey::from("x")]), Some(&"three"));
+        assert_eq!(map.get(&[NKey::from("a"), NKey::from(3)]), None);
+        assert_eq!(map.values().len(), 3);
+
+        let mut under_a: Vec<&&str> = map.get_all(&[NKey::from("a")]);
+        under_a.sort();
+        assert_eq!(under_a, vec![&"one", &"two"]);
+        assert_eq!(map.get_all(&[]).len(), 3);
+
+        assert!(map.delete(&[NKey::from("a"), NKey::from(1)]));
+        assert!(!map.delete(&[NKey::from("a"), NKey::from(1)]));
+        assert_eq!(map.get_all(&[NKey::from("a")]).len(), 1);
+
+        assert!(map.delete_all(&[NKey::from("b"), NKey::from(true), NKey::from("x")]));
+        assert_eq!(map.values().len(), 1);
+        assert!(map.delete_all(&[]));
+        assert_eq!(map.values().len(), 0);
+
+        let mut display_map: NKeyMap<i32> = NKeyMap::new();
+        display_map.set(5, &[NKey::from("c")]);
+        display_map.set(6, &[NKey::from("d")]);
+        let text = display_map.to_debug_string();
+        assert_eq!(text, "c: 5\nd: 6\n");
+
+        let nested: NKeyMap<i32> = NKeyMap::new();
+        assert_eq!(nested.values().len(), 0);
+        assert_eq!(nested.get(&[]), None);
     }
 
     #[test]
