@@ -425,7 +425,8 @@ const PATH_CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01
 const WINDOWS_SAFE_PATH_FIRST_CHARS: &str =
     "BDEFGHIJKMOQRSTUVWXYZbdefghijkmoqrstuvwxyz0123456789";
 
-fn next_random() -> f64 {
+/// Returns a pseudo random number in the range [0, 1). Used by helpers that mirror `Math.random`.
+pub(crate) fn next_random() -> f64 {
     static STATE: AtomicU64 = AtomicU64::new(0);
     let mut state = STATE.load(Ordering::Relaxed);
     if state == 0 {
