@@ -17,6 +17,8 @@ ported.
 | cache.ts | cache.rs (`Cache` class omitted, see differences) |
 | cancellation.ts | cancellation.rs |
 | charCode.ts | char_code.rs |
+| codicons.ts | codicons.rs |
+| console.ts | console.rs |
 | collections.ts | collections.rs |
 | comparers.ts | comparers.rs |
 | controlFlow.ts | control_flow.rs |
@@ -30,10 +32,13 @@ ported.
 | hash.ts | hash.rs |
 | hierarchicalKind.ts | hierarchical_kind.rs |
 | history.ts | history.rs |
+| htmlContent.ts | html_content.rs |
 | idGenerator.ts | id_generator.rs |
+| iconLabels.ts | icon_labels.rs |
 | image.ts | image.rs |
 | ime.ts | ime.rs |
 | iterator.ts | iterator.rs |
+| json.ts | json.rs |
 | layout.ts | layout.rs |
 | lazy.ts | lazy.rs |
 | lifecycle.ts | lifecycle.rs |
@@ -64,10 +69,12 @@ ported.
 | stopwatch.ts | stopwatch.rs |
 | strings.ts | strings.rs |
 | tfIdf.ts | tf_idf.rs |
+| themables.ts | themables.rs |
 | uint.ts | uint.rs |
 | uri.ts | uri.rs |
 | uriTemplate.ts | uri_template.rs |
 | uuid.ts | uuid.rs |
+| zip.ts | zip.rs |
 
 ## Known differences from TypeScript
 
@@ -103,5 +110,5 @@ layer and then platform, editor, workbench, code, server and sessions.
 - event.ts remainder: EventBufferer, DebounceEmitter, MicrotaskEmitter, leak warning helpers, observable bridges
 - observable.ts (the file imports observableInternal, which needs its own folder port)
 - Remaining base/common modules, for example async.ts, types.ts, normalization.ts,
-  ternarySearchTree.ts, filters.ts, fuzzyScorer.ts, glob.ts, json.ts, color.ts, stream.ts,
-  keyCodes.ts, labels.ts, paging.ts, validation.ts, date.ts, htmlContent.ts
+  ternarySearchTree.ts, filters.ts, fuzzyScorer.ts, glob.ts, color.ts, stream.ts,
+  keyCodes.ts, labels.ts, paging.ts, validation.ts, date.ts
