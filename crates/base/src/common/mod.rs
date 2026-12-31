@@ -51,6 +51,7 @@ pub mod marshalling_ids;
 pub mod media;
 pub mod mime;
 pub mod navigator;
+pub mod normalization;
 pub mod network;
 pub mod numbers;
 pub mod objects;
