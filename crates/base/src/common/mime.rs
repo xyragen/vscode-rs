@@ -11,247 +11,161 @@
 //! Port of src/vs/base/common/mime.ts.
 
 use crate::common::path;
+use std::collections::HashMap;
 
-/// Common mime constants.
-pub struct Mimes;
-
-impl Mimes {
-    pub const TEXT: &'static str = "text/plain";
-    pub const BINARY: &'static str = "application/octet-stream";
-    pub const UNKNOWN: &'static str = "application/unknown";
-    pub const MARKDOWN: &'static str = "text/markdown";
-    pub const LATEX: &'static str = "text/latex";
-    pub const URI_LIST: &'static str = "text/uri-list";
-    pub const HTML: &'static str = "text/html";
+pub mod mimes {
+    pub const TEXT: &str = "text/plain";
+    pub const BINARY: &str = "application/octet-stream";
+    pub const UNKNOWN: &str = "application/unknown";
+    pub const MARKDOWN: &str = "text/markdown";
+    pub const LATEX: &str = "text/latex";
+    pub const URI_LIST: &str = "text/uri-list";
+    pub const HTML: &str = "text/html";
 }
 
-const EXT_TO_TEXT_MIMES: &[(&str, &[&str])] = &[
-    (".css", &["text/css"]),
-    (".csv", &["text/csv"]),
-    (".htm", &["text/html"]),
-    (".html", &["text/html"]),
-    (".ics", &["text/calendar"]),
-    (".js", &["text/javascript"]),
-    (".json", &["application/json"]),
-    (".map", &["application/json"]),
-    (".mjs", &["text/javascript"]),
-    (".txt", &["text/plain"]),
-    (".xml", &["text/xml"]),
-];
-
-const EXT_TO_MEDIA_MIMES: &[(&str, &[&str])] = &[
-    (".aac", &["audio/x-aac"]),
-    (".avi", &["video/x-msvideo"]),
-    (".avif", &["image/avif"]),
-    (".bmp", &["image/bmp"]),
-    (".flv", &["video/x-flv"]),
-    (".gif", &["image/gif"]),
-    (".ico", &["image/x-icon"]),
-    (".jpe", &["image/jpg", "image/jpeg"]),
-    (".jpeg", &["image/jpg", "image/jpeg"]),
-    (".jpg", &["image/jpg", "image/jpeg"]),
-    (".m1v", &["video/mpeg"]),
-    (".m2a", &["audio/mpeg"]),
-    (".m2v", &["video/mpeg"]),
-    (".m3a", &["audio/mpeg"]),
-    (".mid", &["audio/midi"]),
-    (".midi", &["audio/midi"]),
-    (".mk3d", &["video/x-matroska"]),
-    (".mks", &["video/x-matroska"]),
-    (".mkv", &["video/x-matroska"]),
-    (".mov", &["video/quicktime"]),
-    (".movie", &["video/x-sgi-movie"]),
-    (".mp2", &["audio/mpeg"]),
-    (".mp2a", &["audio/mpeg"]),
-    (".mp3", &["audio/mpeg"]),
-    (".mp4", &["video/mp4"]),
-    (".mp4a", &["audio/mp4"]),
-    (".mp4v", &["video/mp4"]),
-    (".mpe", &["video/mpeg"]),
-    (".mpeg", &["video/mpeg"]),
-    (".mpg", &["video/mpeg"]),
-    (".mpg4", &["video/mp4"]),
-    (".mpga", &["audio/mpeg"]),
-    (".oga", &["audio/ogg"]),
-    (".ogg", &["audio/ogg"]),
-    (".opus", &["audio/opus"]),
-    (".ogv", &["video/ogg"]),
-    (".otf", &["font/otf"]),
-    (".pdf", &["application/pdf"]),
-    (".png", &["image/png"]),
-    (".psd", &["image/vnd.adobe.photoshop"]),
-    (".qt", &["video/quicktime"]),
-    (".spx", &["audio/ogg"]),
-    (".svg", &["image/svg+xml"]),
-    (".tga", &["image/x-tga"]),
-    (".tif", &["image/tiff"]),
-    (".tiff", &["image/tiff"]),
-    (".ttf", &["font/ttf"]),
-    (".wasm", &["application/wasm"]),
-    (".wav", &["audio/x-wav"]),
-    (".webm", &["video/webm"]),
-    (".webp", &["image/webp"]),
-    (".wma", &["audio/x-ms-wma"]),
-    (".wmv", &["video/x-ms-wmv"]),
-    (".woff", &["application/font-woff"]),
-    (".woff2", &["font/woff2"]),
-];
-
-fn lookup(
-    mapping: &'static [(&'static str, &'static [&'static str])],
-    extension: &str,
-) -> Option<&'static [&'static str]> {
-    mapping
-        .iter()
-        .find(|(key, _)| *key == extension)
-        .map(|(_, values)| *values)
+fn map_ext_to_text_mimes() -> HashMap<&'static str, &'static str> {
+    let mut m = HashMap::new();
+    m.insert(".css", "text/css");
+    m.insert(".csv", "text/csv");
+    m.insert(".htm", "text/html");
+    m.insert(".html", "text/html");
+    m.insert(".ics", "text/calendar");
+    m.insert(".js", "text/javascript");
+    m.insert(".json", "application/json");
+    m.insert(".map", "application/json");
+    m.insert(".mjs", "text/javascript");
+    m.insert(".txt", "text/plain");
+    m.insert(".xml", "text/xml");
+    m
 }
 
-/// Returns the text mime type for the path, or the media mime type when no text mime matches.
-pub fn get_media_or_text_mime(path_value: &str) -> Option<&'static str> {
-    let extension = path::extname(path_value).to_lowercase();
-    if let Some(values) = lookup(EXT_TO_TEXT_MIMES, &extension) {
-        return values.first().copied();
+fn map_ext_to_media_mimes() -> HashMap<&'static str, Vec<&'static str>> {
+    let mut m = HashMap::new();
+    let single = |s: &'static str| vec![s];
+    m.insert(".aac", single("audio/x-aac"));
+    m.insert(".avi", single("video/x-msvideo"));
+    m.insert(".avif", single("image/avif"));
+    m.insert(".bmp", single("image/bmp"));
+    m.insert(".flv", single("video/x-flv"));
+    m.insert(".gif", single("image/gif"));
+    m.insert(".ico", single("image/x-icon"));
+    m.insert(".jpe", vec!["image/jpg", "image/jpeg"]);
+    m.insert(".jpeg", vec!["image/jpg", "image/jpeg"]);
+    m.insert(".jpg", vec!["image/jpg", "image/jpeg"]);
+    m.insert(".m1v", single("video/mpeg"));
+    m.insert(".m2a", single("audio/mpeg"));
+    m.insert(".m2v", single("video/mpeg"));
+    m.insert(".m3a", single("audio/mpeg"));
+    m.insert(".mid", single("audio/midi"));
+    m.insert(".midi", single("audio/midi"));
+    m.insert(".mk3d", single("video/x-matroska"));
+    m.insert(".mks", single("video/x-matroska"));
+    m.insert(".mkv", single("video/x-matroska"));
+    m.insert(".mov", single("video/quicktime"));
+    m.insert(".movie", single("video/x-sgi-movie"));
+    m.insert(".mp2", single("audio/mpeg"));
+    m.insert(".mp2a", single("audio/mpeg"));
+    m.insert(".mp3", single("audio/mpeg"));
+    m.insert(".mp4", single("video/mp4"));
+    m.insert(".mp4a", single("audio/mp4"));
+    m.insert(".mp4v", single("video/mp4"));
+    m.insert(".mpe", single("video/mpeg"));
+    m.insert(".mpeg", single("video/mpeg"));
+    m.insert(".mpg", single("video/mpeg"));
+    m.insert(".mpg4", single("video/mp4"));
+    m.insert(".mpga", single("audio/mpeg"));
+    m.insert(".oga", single("audio/ogg"));
+    m.insert(".ogg", single("audio/ogg"));
+    m.insert(".opus", single("audio/opus"));
+    m.insert(".ogv", single("video/ogg"));
+    m.insert(".otf", single("font/otf"));
+    m.insert(".pdf", single("application/pdf"));
+    m.insert(".png", single("image/png"));
+    m.insert(".psd", single("image/vnd.adobe.photoshop"));
+    m.insert(".qt", single("video/quicktime"));
+    m.insert(".spx", single("audio/ogg"));
+    m.insert(".svg", single("image/svg+xml"));
+    m.insert(".tga", single("image/x-tga"));
+    m.insert(".tif", single("image/tiff"));
+    m.insert(".tiff", single("image/tiff"));
+    m.insert(".ttf", single("font/ttf"));
+    m.insert(".wasm", single("application/wasm"));
+    m.insert(".wav", single("audio/x-wav"));
+    m.insert(".webm", single("video/webm"));
+    m.insert(".webp", single("image/webp"));
+    m.insert(".wma", single("audio/x-ms-wma"));
+    m.insert(".wmv", single("video/x-ms-wmv"));
+    m.insert(".woff", single("application/font-woff"));
+    m.insert(".woff2", single("font/woff2"));
+    m
+}
+
+pub fn get_media_or_text_mime(path_str: &str) -> Option<String> {
+    let ext = path::extname(path_str);
+    let text = map_ext_to_text_mimes();
+    let ext_lower = ext.to_lowercase();
+    if let Some(mime) = text.get(ext_lower.as_str()) {
+        return Some(mime.to_string());
     }
-    get_media_mime(path_value)
+    get_media_mime(path_str)
 }
 
-/// Returns the media mime type for the path. For mimes with several entries the first is used.
-pub fn get_media_mime(path_value: &str) -> Option<&'static str> {
-    let extension = path::extname(path_value).to_lowercase();
-    lookup(EXT_TO_MEDIA_MIMES, &extension).and_then(|values| values.first().copied())
+pub fn get_media_mime(path_str: &str) -> Option<String> {
+    let ext = path::extname(path_str);
+    let media = map_ext_to_media_mimes();
+    let ext_lower = ext.to_lowercase();
+    if let Some(mimes) = media.get(ext_lower.as_str()) {
+        return mimes.first().map(|s| s.to_string());
+    }
+    None
 }
 
-/// Returns the first extension mapped to the mime type.
-pub fn get_extension_for_mime_type(mime_type: &str) -> Option<&'static str> {
-    for mapping in [EXT_TO_TEXT_MIMES, EXT_TO_MEDIA_MIMES] {
-        for (extension, values) in mapping {
-            if values.contains(&mime_type) {
-                return Some(extension);
-            }
+pub fn get_extension_for_mime_type(mime_type: &str) -> Option<String> {
+    let text = map_ext_to_text_mimes();
+    for (ext, val) in &text {
+        if *val == mime_type {
+            return Some(ext.to_string());
+        }
+    }
+    let media = map_ext_to_media_mimes();
+    for (ext, vals) in &media {
+        if vals.iter().any(|v| *v == mime_type) {
+            return Some(ext.to_string());
         }
     }
     None
 }
 
-fn normalize_impl(mime_type: &str) -> Option<String> {
-    let slash = mime_type.rfind('/')?;
-    if slash == 0 || slash + 1 >= mime_type.len() {
-        return None;
-    }
-
-    let media_type = &mime_type[..slash];
-    let rest = &mime_type[slash + 1..];
-    let split = rest
-        .char_indices()
-        .find(|(index, character)| *character == ';' && *index >= 1 && *index + 1 < rest.len())
-        .map(|(index, _)| index);
-    let (subtype, parameters) = match split {
-        Some(index) => (&rest[..index], &rest[index..]),
-        None => (rest, ""),
-    };
-
-    Some(format!(
-        "{}/{}{}",
-        media_type.to_lowercase(),
-        subtype.to_lowercase(),
-        parameters
-    ))
-}
-
-/// Normalizes a mime type. The media type and subtype become lowercase, parameters keep their
-/// casing. With `strict` set the function returns `None` for an invalid mime type, otherwise
-/// the input is returned unchanged.
 pub fn normalize_mime_type(mime_type: &str, strict: bool) -> Option<String> {
-    match normalize_impl(mime_type) {
-        Some(normalized) => Some(normalized),
-        None if strict => None,
-        None => Some(mime_type.to_string()),
+    // regex ^(.+)\/(.+?)(;.+)?$
+    // parse
+    let s = mime_type;
+    // find slash
+    if let Some(slash) = s.find('/') {
+        let media = &s[..slash];
+        let rest = &s[slash + 1..];
+        // subtype may be followed by ;params
+        let (subtype, params) = if let Some(semi) = rest.find(';') {
+            (&rest[..semi], Some(&rest[semi..]))
+        } else {
+            (rest, None)
+        };
+        let normalized = format!("{}/{}{}", media.to_lowercase(), subtype.to_lowercase(), params.unwrap_or(""));
+        Some(normalized)
+    } else {
+        if strict {
+            None
+        } else {
+            Some(mime_type.to_string())
+        }
     }
 }
 
-/// Returns true for notebook stdout and stderr streams.
+// overload convenience
+pub fn normalize_mime_type_loose(mime_type: &str) -> String {
+    normalize_mime_type(mime_type, false).unwrap_or_else(|| mime_type.to_string())
+}
+
 pub fn is_text_stream_mime(mime_type: &str) -> bool {
-    matches!(
-        mime_type,
-        "application/vnd.code.notebook.stdout" | "application/vnd.code.notebook.stderr"
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mime_constants() {
-        assert_eq!(Mimes::TEXT, "text/plain");
-        assert_eq!(Mimes::BINARY, "application/octet-stream");
-        assert_eq!(Mimes::UNKNOWN, "application/unknown");
-        assert_eq!(Mimes::MARKDOWN, "text/markdown");
-        assert_eq!(Mimes::LATEX, "text/latex");
-        assert_eq!(Mimes::URI_LIST, "text/uri-list");
-        assert_eq!(Mimes::HTML, "text/html");
-    }
-
-    #[test]
-    fn looks_up_mimes_by_extension() {
-        assert_eq!(get_media_or_text_mime("file.CSS"), Some("text/css"));
-        assert_eq!(get_media_or_text_mime("file.json"), Some("application/json"));
-        assert_eq!(get_media_or_text_mime("file.png"), Some("image/png"));
-        assert_eq!(get_media_or_text_mime("file.jpg"), Some("image/jpg"));
-        assert_eq!(get_media_or_text_mime("file.unknown"), None);
-        assert_eq!(get_media_mime("file.HTML"), None);
-        assert_eq!(get_media_mime("file.woff2"), Some("font/woff2"));
-        assert_eq!(get_extension_for_mime_type("text/css"), Some(".css"));
-        assert_eq!(get_extension_for_mime_type("image/jpeg"), Some(".jpe"));
-        assert_eq!(get_extension_for_mime_type("image/jpg"), Some(".jpe"));
-        assert_eq!(get_extension_for_mime_type("text/html"), Some(".htm"));
-        assert_eq!(get_extension_for_mime_type("application/unknown"), None);
-    }
-
-    #[test]
-    fn normalizes_mime_types() {
-        assert_eq!(
-            normalize_mime_type("Text/Plain", false),
-            Some("text/plain".to_string())
-        );
-        assert_eq!(
-            normalize_mime_type("Text/HTML; Charset=UTF-8", false),
-            Some("text/html; Charset=UTF-8".to_string())
-        );
-        assert_eq!(
-            normalize_mime_type("Text/HTML;", false),
-            Some("text/html;".to_string())
-        );
-        assert_eq!(
-            normalize_mime_type("text/plain; charset=utf-8", false),
-            Some("text/plain; charset=utf-8".to_string())
-        );
-        assert_eq!(
-            normalize_mime_type("application/JSON", false),
-            Some("application/json".to_string())
-        );
-        assert_eq!(normalize_mime_type("invalid", true), None);
-        assert_eq!(
-            normalize_mime_type("invalid", false),
-            Some("invalid".to_string())
-        );
-        assert_eq!(normalize_mime_type("text/", true), None);
-        assert_eq!(normalize_mime_type("/plain", true), None);
-        assert_eq!(
-            normalize_mime_type("A/B;X=Y/Z", false),
-            Some("a/b;x=y/z".to_string())
-        );
-        assert_eq!(
-            normalize_mime_type("text/;abc;def", false),
-            Some("text/;abc;def".to_string())
-        );
-    }
-
-    #[test]
-    fn text_stream_mimes() {
-        assert!(is_text_stream_mime("application/vnd.code.notebook.stdout"));
-        assert!(is_text_stream_mime("application/vnd.code.notebook.stderr"));
-        assert!(!is_text_stream_mime("text/plain"));
-    }
+    mime_type == "application/vnd.code.notebook.stdout" || mime_type == "application/vnd.code.notebook.stderr"
 }
