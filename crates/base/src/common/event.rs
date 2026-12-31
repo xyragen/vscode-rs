@@ -12,16 +12,21 @@
 //!
 //! The port keeps the same building blocks as the TypeScript code: an event is a subscription
 //! function that returns a disposable, and an emitter owns the listeners and fires values.
-//! Timers use background threads because Rust has no event loop. The observable, chain, async
-//! emitter and DOM or node bridge helpers from the original file are not ported yet.
+//! Timers use background threads because Rust has no event loop. Promise values (`toPromise`)
+//! become futures (`to_promise`), and the observable bridge helpers need the observable module
+//! and are not ported yet.
 
 use std::collections::VecDeque;
+use std::future::Future;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::Duration;
 
+use crate::common::cancellation::CancellationToken;
 use crate::common::errors::{error_object, on_unexpected_error, panic_message, ErrorObject};
 use crate::common::lifecycle::{
     combined_disposable, disposable_none, to_disposable, Disposable, DisposableHandle,
@@ -166,6 +171,12 @@ impl<T: 'static> Emitter<T> {
     pub fn has_listeners(&self) -> bool {
         !self.inner.state.lock().unwrap().listeners.is_empty()
     }
+
+    /// Returns a snapshot of all current listeners.
+    pub fn listeners(&self) -> Vec<Listener<T>> {
+        let state = self.inner.state.lock().unwrap();
+        state.listeners.iter().map(|(_, listener)| listener.clone()).collect()
+    }
 }
 
 impl<T: 'static> Disposable for Emitter<T> {
@@ -260,6 +271,12 @@ pub fn none<T>() -> Event<T> {
     Arc::new(|_| disposable_none())
 }
 
+/// Fires an empty signal (`()`) on a zero delay timer for every input value. Pending signals
+/// are flushed when the last listener is removed.
+pub fn defer<T: 'static>(event: Event<T>) -> Event<()> {
+    debounce(event, |_: Option<&()>, _: &T| (), 0, false, true)
+}
+
 /// Returns an event that fires only once.
 pub fn once<T: 'static>(event: Event<T>) -> Event<T> {
     Arc::new(move |listener| {
@@ -346,6 +363,19 @@ where
     })
 }
 
+/// Splits an event into two events. The first fires for values that satisfy the predicate and
+/// the second fires for all other values.
+pub fn split<T: 'static, F>(event: Event<T>, is_t: F) -> (Event<T>, Event<T>)
+where
+    F: Fn(&T) -> bool + Send + Sync + 'static,
+{
+    let is_t = Arc::new(is_t);
+    let first_predicate = is_t.clone();
+    let first = filter(event.clone(), move |value| first_predicate(value));
+    let second = filter(event, move |value| !is_t(value));
+    (first, second)
+}
+
 /// Converts an event with a value into an event without a value.
 pub fn signal<T: 'static>(event: Event<T>) -> Event<()> {
     map(event, |_| ())
@@ -399,6 +429,463 @@ where
         *cache = Some(value.clone());
         should_emit
     })
+}
+
+/// Builder passed to [`chain`]. Each step transforms the event value. A step that stops the
+/// chain (a failed filter or a duplicate latch value) prevents the listener call for that value.
+pub struct ChainableSynthesis<I, T> {
+    evaluate: Arc<dyn Fn(&I) -> Option<T> + Send + Sync>,
+}
+
+impl<I: 'static, T: 'static> ChainableSynthesis<I, T> {
+    fn start() -> ChainableSynthesis<I, I>
+    where
+        I: Clone,
+    {
+        ChainableSynthesis {
+            evaluate: Arc::new(|value: &I| Some(value.clone())),
+        }
+    }
+
+    /// Maps the value with the given function.
+    pub fn map<O: 'static>(
+        self,
+        map_fn: impl Fn(&T) -> O + Send + Sync + 'static,
+    ) -> ChainableSynthesis<I, O> {
+        let previous = self.evaluate;
+        ChainableSynthesis {
+            evaluate: Arc::new(move |value: &I| previous(value).map(|current| map_fn(&current))),
+        }
+    }
+
+    /// Calls the function for every value and passes the value on unchanged.
+    pub fn for_each(self, each: impl Fn(&T) + Send + Sync + 'static) -> Self {
+        let previous = self.evaluate;
+        Self {
+            evaluate: Arc::new(move |value: &I| {
+                let current = previous(value)?;
+                each(&current);
+                Some(current)
+            }),
+        }
+    }
+
+    /// Stops values that do not satisfy the predicate.
+    pub fn filter(self, predicate: impl Fn(&T) -> bool + Send + Sync + 'static) -> Self {
+        let previous = self.evaluate;
+        Self {
+            evaluate: Arc::new(move |value: &I| {
+                let current = previous(value)?;
+                if predicate(&current) {
+                    Some(current)
+                } else {
+                    None
+                }
+            }),
+        }
+    }
+
+    /// Combines values with the merge function and emits the accumulated result.
+    pub fn reduce<R: Clone + Send + 'static>(
+        self,
+        merge: impl Fn(Option<&R>, &T) -> R + Send + Sync + 'static,
+        initial: Option<R>,
+    ) -> ChainableSynthesis<I, R> {
+        let previous = self.evaluate;
+        let state = Mutex::new(initial);
+        ChainableSynthesis {
+            evaluate: Arc::new(move |value: &I| {
+                let current = previous(value)?;
+                let mut last = state.lock().unwrap();
+                let next = merge(last.as_ref(), &current);
+                *last = Some(next.clone());
+                Some(next)
+            }),
+        }
+    }
+
+    /// Emits only when the value differs from the previously emitted value.
+    pub fn latch(self, equals: impl Fn(&T, &T) -> bool + Send + Sync + 'static) -> Self
+    where
+        T: Clone + Send,
+    {
+        let previous = self.evaluate;
+        let first_call = AtomicBool::new(true);
+        let cache: Mutex<Option<T>> = Mutex::new(None);
+        Self {
+            evaluate: Arc::new(move |value: &I| {
+                let current = previous(value)?;
+                let mut cache = cache.lock().unwrap();
+                let should_emit = if first_call.swap(false, Ordering::SeqCst) {
+                    true
+                } else {
+                    match cache.as_ref() {
+                        Some(previous) => !equals(&current, previous),
+                        None => true,
+                    }
+                };
+                *cache = Some(current.clone());
+                if should_emit {
+                    Some(current)
+                } else {
+                    None
+                }
+            }),
+        }
+    }
+}
+
+/// Wraps an event in a chain of map, for_each, filter, reduce and latch steps.
+pub fn chain<T: Clone + 'static, R: 'static>(
+    event: Event<T>,
+    synthesize: impl FnOnce(ChainableSynthesis<T, T>) -> ChainableSynthesis<T, R>,
+) -> Event<R> {
+    let builder = synthesize(ChainableSynthesis::<T, T>::start());
+    let evaluate = builder.evaluate;
+    Arc::new(move |listener| {
+        let evaluate = evaluate.clone();
+        let listener_inner = listener.clone();
+        event(Arc::new(move |value: &T| {
+            if let Some(result) = evaluate(value) {
+                listener_inner(&result);
+            }
+        }))
+    })
+}
+
+struct PromiseState<T> {
+    value: Option<T>,
+    waker: Option<Waker>,
+}
+
+/// Promise like handle for an event. The first value resolves the promise.
+pub struct EventPromise<T> {
+    state: Arc<Mutex<PromiseState<T>>>,
+    subscription: Mutex<Option<DisposableHandle>>,
+}
+
+impl<T> EventPromise<T> {
+    /// Removes the event listener without resolving the promise.
+    pub fn cancel(&self) {
+        if let Some(handle) = self.subscription.lock().unwrap().take() {
+            handle.dispose();
+        }
+    }
+}
+
+impl<T> Future for EventPromise<T> {
+    type Output = T;
+
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<T> {
+        let this = self.get_mut();
+        let mut state = this.state.lock().unwrap();
+        if let Some(value) = state.value.take() {
+            drop(state);
+            if let Some(handle) = this.subscription.lock().unwrap().take() {
+                handle.dispose();
+            }
+            return Poll::Ready(value);
+        }
+        state.waker = Some(context.waker().clone());
+        Poll::Pending
+    }
+}
+
+impl<T> Drop for EventPromise<T> {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+/// Creates a cancelable future that resolves with the first value of the event.
+pub fn to_promise<T: Clone + Send + 'static>(event: Event<T>) -> EventPromise<T> {
+    let state = Arc::new(Mutex::new(PromiseState { value: None, waker: None }));
+    let state_inner = state.clone();
+    let handle = once(event)(listener(move |value: &T| {
+        let waker = {
+            let mut state = state_inner.lock().unwrap();
+            state.value = Some(value.clone());
+            state.waker.take()
+        };
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }));
+    let resolved = state.lock().unwrap().value.is_some();
+    if resolved {
+        handle.dispose();
+        EventPromise {
+            state,
+            subscription: Mutex::new(None),
+        }
+    } else {
+        EventPromise {
+            state,
+            subscription: Mutex::new(Some(handle)),
+        }
+    }
+}
+
+/// Listener without arguments passed to raw emitter bridges.
+pub type RawEventListener = Arc<dyn Fn() + Send + Sync>;
+
+/// Minimal Node style event emitter.
+pub trait NodeEventEmitter: Send + Sync {
+    /// Adds a listener for the event name.
+    fn on(&self, event: &str, listener: RawEventListener);
+    /// Removes a listener for the event name.
+    fn remove_listener(&self, event: &str, listener: &RawEventListener);
+}
+
+/// Minimal DOM style event emitter.
+pub trait DomEventEmitter: Send + Sync {
+    /// Adds a listener for the event name.
+    fn add_event_listener(&self, event: &str, listener: RawEventListener);
+    /// Removes a listener for the event name.
+    fn remove_event_listener(&self, event: &str, listener: &RawEventListener);
+}
+
+fn from_raw_emitter<T: 'static>(
+    attach: impl Fn(RawEventListener) + Send + Sync + 'static,
+    detach: impl Fn(&RawEventListener) + Send + Sync + 'static,
+    map: impl Fn() -> T + Send + Sync + 'static,
+) -> Event<T> {
+    let attach = Arc::new(attach);
+    let detach = Arc::new(detach);
+    let map = Arc::new(map);
+    let emitter_cell: Arc<OnceLock<Emitter<T>>> = Arc::new(OnceLock::new());
+    let raw_listener: Arc<Mutex<Option<RawEventListener>>> = Arc::new(Mutex::new(None));
+
+    let on_first: EmitterCallback = {
+        let emitter_cell = emitter_cell.clone();
+        let raw_listener = raw_listener.clone();
+        let attach = attach.clone();
+        let map = map.clone();
+        Arc::new(move || {
+            let emitter_cell = emitter_cell.clone();
+            let map = map.clone();
+            let raw: RawEventListener = Arc::new(move || {
+                if let Some(emitter) = emitter_cell.get() {
+                    emitter.fire(map());
+                }
+            });
+            attach(raw.clone());
+            *raw_listener.lock().unwrap() = Some(raw);
+        })
+    };
+    let on_last: EmitterCallback = {
+        let raw_listener = raw_listener.clone();
+        Arc::new(move || {
+            if let Some(raw) = raw_listener.lock().unwrap().take() {
+                detach(&raw);
+            }
+        })
+    };
+
+    let emitter = Emitter::with_options(EmitterOptions {
+        on_will_add_first_listener: Some(on_first),
+        on_did_remove_last_listener: Some(on_last),
+        ..Default::default()
+    });
+    let _ = emitter_cell.set(emitter.clone());
+    emitter.event()
+}
+
+/// Creates an event from a Node style event emitter. The map function produces the event value.
+pub fn from_node_event_emitter<E, T, M>(emitter: Arc<E>, event_name: &str, map: M) -> Event<T>
+where
+    E: NodeEventEmitter + 'static,
+    T: 'static,
+    M: Fn() -> T + Send + Sync + 'static,
+{
+    let name = Arc::new(event_name.to_string());
+    let name_attach = name.clone();
+    let name_detach = name.clone();
+    let emitter_attach = emitter.clone();
+    let emitter_detach = emitter;
+    from_raw_emitter(
+        move |raw| emitter_attach.on(name_attach.as_str(), raw),
+        move |raw| emitter_detach.remove_listener(name_detach.as_str(), raw),
+        map,
+    )
+}
+
+/// Creates an event from a DOM style event emitter. The map function produces the event value.
+pub fn from_dom_event_emitter<E, T, M>(emitter: Arc<E>, event_name: &str, map: M) -> Event<T>
+where
+    E: DomEventEmitter + 'static,
+    T: 'static,
+    M: Fn() -> T + Send + Sync + 'static,
+{
+    let name = Arc::new(event_name.to_string());
+    let name_attach = name.clone();
+    let name_detach = name.clone();
+    let emitter_attach = emitter.clone();
+    let emitter_detach = emitter;
+    from_raw_emitter(
+        move |raw| emitter_attach.add_event_listener(name_attach.as_str(), raw),
+        move |raw| emitter_detach.remove_event_listener(name_detach.as_str(), raw),
+        map,
+    )
+}
+
+/// Future returned through [`AsyncEvent::wait_until`]. `Ok(())` means fulfilled, an error means
+/// rejected.
+pub type Waitable = Pin<Box<dyn Future<Output = Result<(), ErrorObject>> + Send>>;
+
+/// Event value passed to listeners of an [`AsyncEmitter`]. Contains the data, the cancellation
+/// token and the `wait_until` function that registers work to await.
+pub struct AsyncEvent<T> {
+    /// Data passed to `fire_async`.
+    pub data: T,
+    /// Token passed to `fire_async`.
+    pub token: Arc<dyn CancellationToken>,
+    /// Registers a future to await. Must be called while the listener runs.
+    pub wait_until: Arc<dyn Fn(Waitable) + Send + Sync>,
+}
+
+struct ThreadWaker(thread::Thread);
+
+impl Wake for ThreadWaker {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+fn block_on_all(mut futures: Vec<Waitable>) -> Vec<Result<(), ErrorObject>> {
+    if futures.is_empty() {
+        return Vec::new();
+    }
+    let waker = Waker::from(Arc::new(ThreadWaker(thread::current())));
+    let mut context = Context::from_waker(&waker);
+    let mut results: Vec<Option<Result<(), ErrorObject>>> = futures.iter().map(|_| None).collect();
+    let mut remaining = futures.len();
+    while remaining > 0 {
+        for (index, future) in futures.iter_mut().enumerate() {
+            if results[index].is_none() {
+                if let Poll::Ready(result) = future.as_mut().poll(&mut context) {
+                    results[index] = Some(result);
+                    remaining -= 1;
+                }
+            }
+        }
+        if remaining > 0 {
+            thread::park();
+        }
+    }
+    results
+        .into_iter()
+        .map(|result| result.expect("all futures resolved"))
+        .collect()
+}
+
+/// Emitter whose `fire_async` method awaits the work that listeners register with `wait_until`.
+pub struct AsyncEmitter<T: Clone + Send + Sync + 'static> {
+    emitter: Emitter<AsyncEvent<T>>,
+}
+
+impl<T: Clone + Send + Sync + 'static> Default for AsyncEmitter<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T: Clone + Send + Sync + 'static> AsyncEmitter<T> {
+    /// Creates an emitter without options.
+    pub fn new() -> Self {
+        Self {
+            emitter: Emitter::new(),
+        }
+    }
+
+    /// Creates an emitter with the given options.
+    pub fn with_options(options: EmitterOptions) -> Self {
+        Self {
+            emitter: Emitter::with_options(options),
+        }
+    }
+
+    /// Returns the event that exposes this emitter to subscribers.
+    pub fn event(&self) -> Event<AsyncEvent<T>> {
+        self.emitter.event()
+    }
+
+    /// Fires a ready event value to all listeners.
+    pub fn fire(&self, event: AsyncEvent<T>) {
+        self.emitter.fire(event);
+    }
+
+    /// Returns true when at least one listener is registered.
+    pub fn has_listeners(&self) -> bool {
+        self.emitter.has_listeners()
+    }
+
+    /// Removes all listeners and marks the emitter as disposed.
+    pub fn dispose(&self) {
+        self.emitter.dispose();
+    }
+
+    /// Fires data to all listeners in order. Work that a listener registers through `wait_until`
+    /// is awaited before the next listener is called. Delivery stops when the token is cancelled.
+    /// The optional join function wraps every registered future before it is awaited. Listener
+    /// errors and rejected futures go to the unexpected error handler.
+    pub fn fire_async(
+        &self,
+        data: T,
+        token: Arc<dyn CancellationToken>,
+        promise_join: Option<Arc<dyn Fn(Waitable, Listener<AsyncEvent<T>>) -> Waitable + Send + Sync>>,
+    ) {
+        let listeners = self.emitter.listeners();
+        for listener_fn in listeners {
+            if token.is_cancellation_requested() {
+                break;
+            }
+            let thenables: Arc<Mutex<Vec<Waitable>>> = Arc::new(Mutex::new(Vec::new()));
+            let frozen = Arc::new(AtomicBool::new(false));
+            let event = AsyncEvent {
+                data: data.clone(),
+                token: token.clone(),
+                wait_until: {
+                    let thenables = thenables.clone();
+                    let frozen = frozen.clone();
+                    let promise_join = promise_join.clone();
+                    let listener_for_join = listener_fn.clone();
+                    Arc::new(move |waitable: Waitable| {
+                        if frozen.load(Ordering::SeqCst) {
+                            panic!("waitUntil can NOT be called asynchronous");
+                        }
+                        let waitable = match &promise_join {
+                            Some(join) => join(waitable, listener_for_join.clone()),
+                            None => waitable,
+                        };
+                        thenables.lock().unwrap().push(waitable);
+                    })
+                },
+            };
+            let result = catch_unwind(AssertUnwindSafe(|| listener_fn(&event)));
+            if let Err(payload) = result {
+                on_unexpected_error(error_object(panic_message(payload)));
+                continue;
+            }
+            frozen.store(true, Ordering::SeqCst);
+            let thenables: Vec<Waitable> = thenables.lock().unwrap().drain(..).collect();
+            for result in block_on_all(thenables) {
+                if let Err(error) = result {
+                    on_unexpected_error(error);
+                }
+            }
+        }
+    }
+}
+
+impl<T: Clone + Send + Sync + 'static> Disposable for AsyncEmitter<T> {
+    fn dispose(&self) {
+        self.emitter.dispose();
+    }
 }
 
 /// Forwards an event to another emitter. Returns the subscription handle.
@@ -1396,6 +1883,167 @@ mod tests {
         assert_eq!(holder.value(), 2);
         assert_eq!(count.load(Ordering::SeqCst), 1);
         handle.dispose();
+    }
+
+    #[test]
+    fn split_separates_values() {
+        let emitter: Emitter<u32> = Emitter::new();
+        let (evens, odds) = split(emitter.event(), |value| value % 2 == 0);
+        let even_values = Arc::new(Mutex::new(Vec::new()));
+        let even_inner = even_values.clone();
+        let odd_values = Arc::new(Mutex::new(Vec::new()));
+        let odd_inner = odd_values.clone();
+        let even_handle = evens(listener(move |value: &u32| {
+            even_inner.lock().unwrap().push(*value);
+        }));
+        let odd_handle = odds(listener(move |value: &u32| {
+            odd_inner.lock().unwrap().push(*value);
+        }));
+        emitter.fire(1);
+        emitter.fire(2);
+        emitter.fire(4);
+        emitter.fire(3);
+        assert_eq!(*even_values.lock().unwrap(), vec![2, 4]);
+        assert_eq!(*odd_values.lock().unwrap(), vec![1, 3]);
+        even_handle.dispose();
+        odd_handle.dispose();
+    }
+
+    #[test]
+    fn chain_maps_filters_reduces_and_latches() {
+        let emitter: Emitter<u32> = Emitter::new();
+        let chained = chain(emitter.event(), |builder| {
+            builder
+                .map(|value| value * 2)
+                .filter(|value| *value > 2)
+                .reduce(
+                    |last: Option<&u32>, value| last.map(|v| *v).unwrap_or(0) + value,
+                    Some(100),
+                )
+        });
+        let values = Arc::new(Mutex::new(Vec::new()));
+        let values_inner = values.clone();
+        let handle = chained(listener(move |value: &u32| {
+            values_inner.lock().unwrap().push(*value);
+        }));
+        emitter.fire(1);
+        emitter.fire(2);
+        emitter.fire(3);
+        assert_eq!(*values.lock().unwrap(), vec![104, 110]);
+        handle.dispose();
+
+        let latch_emitter: Emitter<u32> = Emitter::new();
+        let latched = chain(latch_emitter.event(), |builder| builder.latch(|a, b| a == b));
+        let latch_values = Arc::new(Mutex::new(Vec::new()));
+        let latch_inner = latch_values.clone();
+        let latch_handle = latched(listener(move |value: &u32| {
+            latch_inner.lock().unwrap().push(*value);
+        }));
+        latch_emitter.fire(1);
+        latch_emitter.fire(1);
+        latch_emitter.fire(2);
+        latch_emitter.fire(2);
+        latch_emitter.fire(1);
+        assert_eq!(*latch_values.lock().unwrap(), vec![1, 2, 1]);
+        latch_handle.dispose();
+    }
+
+    struct NoopWaker;
+
+    impl Wake for NoopWaker {
+        fn wake(self: Arc<Self>) {}
+    }
+
+    #[test]
+    fn to_promise_resolves_with_first_value() {
+        let emitter: Emitter<u32> = Emitter::new();
+        let mut promise = to_promise(emitter.event());
+        let waker = Waker::from(Arc::new(NoopWaker));
+        let mut context = Context::from_waker(&waker);
+        assert!(matches!(Pin::new(&mut promise).poll(&mut context), Poll::Pending));
+        emitter.fire(7);
+        emitter.fire(8);
+        match Pin::new(&mut promise).poll(&mut context) {
+            Poll::Ready(value) => assert_eq!(value, 7),
+            Poll::Pending => panic!("promise must resolve"),
+        }
+
+        let other: Emitter<u32> = Emitter::new();
+        let promise = to_promise(other.event());
+        promise.cancel();
+        other.fire(1);
+        drop(promise);
+    }
+
+    struct TestNodeEmitter {
+        listeners: Mutex<Vec<(String, RawEventListener)>>,
+    }
+
+    impl NodeEventEmitter for TestNodeEmitter {
+        fn on(&self, event: &str, listener: RawEventListener) {
+            self.listeners
+                .lock()
+                .unwrap()
+                .push((event.to_string(), listener));
+        }
+
+        fn remove_listener(&self, event: &str, listener: &RawEventListener) {
+            self.listeners
+                .lock()
+                .unwrap()
+                .retain(|(name, existing)| !(name == event && Arc::ptr_eq(existing, listener)));
+        }
+    }
+
+    #[test]
+    fn raw_emitter_bridge_attaches_and_detaches() {
+        let source = Arc::new(TestNodeEmitter {
+            listeners: Mutex::new(Vec::new()),
+        });
+        let event = from_node_event_emitter(source.clone(), "data", || 42u32);
+        let values = Arc::new(Mutex::new(Vec::new()));
+        let values_inner = values.clone();
+        let handle = event(listener(move |value: &u32| {
+            values_inner.lock().unwrap().push(*value);
+        }));
+        assert_eq!(source.listeners.lock().unwrap().len(), 1);
+        {
+            let listeners = source.listeners.lock().unwrap();
+            let (name, raw) = &listeners[0];
+            assert_eq!(name, "data");
+            raw();
+        }
+        assert_eq!(*values.lock().unwrap(), vec![42]);
+        handle.dispose();
+        assert!(source.listeners.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn async_emitter_awaits_registered_work() {
+        let emitter: AsyncEmitter<u32> = AsyncEmitter::new();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let order_first = order.clone();
+        let first = emitter.event()(listener(move |event: &AsyncEvent<u32>| {
+            order_first.lock().unwrap().push(format!("listener {}", event.data));
+            let order_future = order_first.clone();
+            (event.wait_until)(Box::pin(async move {
+                order_future.lock().unwrap().push("future".to_string());
+                Ok(())
+            }));
+        }));
+        let order_second = order.clone();
+        let second = emitter.event()(listener(move |event: &AsyncEvent<u32>| {
+            order_second.lock().unwrap().push(format!("listener {}", event.data));
+            (event.wait_until)(Box::pin(async { Err::<(), ErrorObject>(error_object("boom")) }));
+        }));
+
+        emitter.fire_async(5, crate::common::cancellation::none(), None);
+        assert_eq!(
+            *order.lock().unwrap(),
+            vec!["listener 5".to_string(), "future".to_string(), "listener 5".to_string()]
+        );
+        first.dispose();
+        second.dispose();
     }
 
     #[test]
