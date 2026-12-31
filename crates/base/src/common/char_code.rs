@@ -8,6 +8,8 @@
 // Unauthorized copying, modification, or redistribution
 // of the source code is prohibited.
 
+#![allow(non_upper_case_globals)]
+
 //! Port of src/vs/base/common/charCode.ts.
 //!
 //! Character codes as `u32` values. The TypeScript enum is a const enum that inlines numbers, so
