@@ -31,6 +31,7 @@ pub mod marshalling_ids;
 pub mod network;
 pub mod path;
 pub mod platform;
+pub mod resources;
 pub mod sequence;
 pub mod stopwatch;
 pub mod strings;
