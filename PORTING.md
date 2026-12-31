@@ -24,9 +24,13 @@ ported.
 | lifecycle.ts | lifecycle.rs |
 | linkedList.ts | linked_list.rs |
 | map.ts | map.rs (all containers without URI keys) |
+| marshallingIds.ts | marshalling_ids.rs |
+| path.ts | path.rs |
 | platform.ts | platform.rs |
 | sequence.ts | sequence.rs |
 | stopwatch.ts | stopwatch.rs |
+| strings.ts | strings.rs |
+| uri.ts | uri.rs |
 | uuid.ts | uuid.rs |
 
 ## Known differences from TypeScript
@@ -35,10 +39,11 @@ ported.
 - `Intl.Collator` is replaced by a deterministic natural comparison with Latin accent folding.
 - `Lazy` panic text is stored instead of the original error object.
 - `LinkedList::unshift` and `push` return handles; use `remove` to remove entries.
+- `path.rs` argument type checks are not ported, and indices count Unicode scalar values instead of UTF-16 code units. Current directories come from the process environment.
+- `uri.rs` constructors that throw in TypeScript return `Result<URI, UriError>`. `UriChange` uses `Some("")` to clear a component, and `URI::revive` takes serialized `UriState` only. The runtime type guards `isUri` and `isUriComponents` and the `UriDto` mapped type are not ported.
 
 ## Next files in src/vs/base/common
 
-- strings.ts, path.ts, uri.ts
 - map.ts remainder: ResourceMap, ResourceSet, NKeyMap, DisposableResourceMap
 - event.ts remainder: AsyncEmitter, chain, split, toPromise, observable bridges
 - equals.ts remainder: structuralEquals, getStructuralKey, jsonStringifyEquals
