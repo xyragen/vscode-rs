@@ -20,6 +20,7 @@ pub mod comparers;
 pub mod equals;
 pub mod errors;
 pub mod event;
+pub mod extpath;
 pub mod functional;
 pub mod hash;
 pub mod lazy;
