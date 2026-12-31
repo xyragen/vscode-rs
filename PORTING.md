@@ -19,13 +19,20 @@ ported.
 | charCode.ts | char_code.rs |
 | collections.ts | collections.rs |
 | comparers.ts | comparers.rs |
+| controlFlow.ts | control_flow.rs |
+| dataTransfer.ts | data_transfer.rs |
+| envfile.ts | envfile.rs |
 | equals.ts | equals.rs |
 | errors.ts | errors.rs |
 | event.ts | event.rs (core, timers, relay, multiplexer, buffer, chain, async emitter, promise and raw emitter bridges) |
 | extpath.ts | extpath.rs |
 | functional.ts | functional.rs |
 | hash.ts | hash.rs |
+| hierarchicalKind.ts | hierarchical_kind.rs |
+| history.ts | history.rs |
 | idGenerator.ts | id_generator.rs |
+| image.ts | image.rs |
+| ime.ts | ime.rs |
 | iterator.ts | iterator.rs |
 | layout.ts | layout.rs |
 | lazy.ts | lazy.rs |
@@ -34,25 +41,32 @@ ported.
 | linkedText.ts | linked_text.rs |
 | map.ts | map.rs |
 | marshallingIds.ts | marshalling_ids.rs |
+| media.ts | media.rs |
 | mime.ts | mime.rs |
 | navigator.ts | navigator.rs |
 | network.ts | network.rs |
 | numbers.ts | numbers.rs |
 | objects.ts | objects.rs |
+| parsers.ts | parsers.rs |
 | path.ts | path.rs |
+| performance.ts | performance.rs |
 | platform.ts | platform.rs |
 | ports.ts | ports.rs |
 | prefixTree.ts | prefix_tree.rs |
+| process.ts | process.rs |
+| processes.ts | processes.rs |
 | range.ts | range.rs |
 | resources.ts | resources.rs |
 | search.ts | search.rs |
 | sequence.ts | sequence.rs |
 | severity.ts | severity.rs |
+| sseParser.ts | sse_parser.rs |
 | stopwatch.ts | stopwatch.rs |
 | strings.ts | strings.rs |
 | tfIdf.ts | tf_idf.rs |
 | uint.ts | uint.rs |
 | uri.ts | uri.rs |
+| uriTemplate.ts | uri_template.rs |
 | uuid.ts | uuid.rs |
 
 ## Known differences from TypeScript
@@ -73,6 +87,13 @@ ported.
 - `prefix_tree.rs` uses `HashMap` children, so node, entry and value order is unspecified. Keys use `&[&str]` segments.
 - `tf_idf.rs` replaces the Unicode property regular expressions with a hand written character scanner.
 - `numbers.rs`, `ports.rs`, `range.rs`, `layout.rs`, `severity.rs`, `id_generator.rs`, `uint.rs`, `search.rs`, `linked_text.rs`, `navigator.rs`, `arrays_find.rs`, `cache.rs` are ported with tests.
+- `history.rs` stores the history in a vector and has no change event. `HistoryNavigator2::new` returns a `Result` because the TypeScript constructor throws for an empty history.
+- `control_flow.rs` uses an atomic flag and panics instead of throwing `BugIndicatingError`. `make_exclusive_or_skip` accepts one argument; use a tuple for several values.
+- `data_transfer.rs` uses boxed future factories instead of promises and `JsonValue` for the item value. `VSDataTransfer::append` normalizes the lookup key.
+- `uri_template.rs` takes variables as a `JsonValue` object and cannot express a present key with value `undefined` separately from a missing key.
+- `performance.rs` stores marks in process memory and uses the system clock in milliseconds.
+- `process.rs` always returns native process information. `processes.rs` uses `HashMap` environments where empty values count as unset.
+- `sse_parser.rs` collects complete lines as bytes and decodes them with UTF-8 lossy decoding. The event type field is named `event_type`.
 
 ## Next files in src/vs/base/common
 
