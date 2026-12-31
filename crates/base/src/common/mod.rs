@@ -18,6 +18,7 @@ pub mod cache;
 pub mod cancellation;
 pub mod char_code;
 pub mod codicons;
+pub mod color;
 pub mod collections;
 pub mod comparers;
 pub mod console;
