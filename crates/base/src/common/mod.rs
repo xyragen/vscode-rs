@@ -13,6 +13,7 @@
 pub mod arrays;
 pub mod assert;
 pub mod cancellation;
+pub mod char_code;
 pub mod collections;
 pub mod comparers;
 pub mod equals;
