@@ -17,6 +17,7 @@ ported.
 | cache.ts | cache.rs (`Cache` class omitted, see differences) |
 | cancellation.ts | cancellation.rs |
 | charCode.ts | char_code.rs |
+| color.ts | color.rs |
 | codicons.ts | codicons.rs |
 | console.ts | console.rs |
 | collections.ts | collections.rs |
@@ -113,5 +114,5 @@ layer and then platform, editor, workbench, code, server and sessions.
 - event.ts remainder: EventBufferer, DebounceEmitter, MicrotaskEmitter, leak warning helpers, observable bridges
 - observable.ts (the file imports observableInternal, which needs its own folder port)
 - Remaining base/common modules, for example async.ts, types.ts, normalization.ts,
-  ternarySearchTree.ts, filters.ts, fuzzyScorer.ts, glob.ts, color.ts, stream.ts,
+  ternarySearchTree.ts, filters.ts, fuzzyScorer.ts, glob.ts, stream.ts,
   keyCodes.ts, paging.ts, validation.ts
