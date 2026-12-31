@@ -12,12 +12,15 @@ ported.
 | --- | --- |
 | arrays.ts | arrays.rs |
 | assert.ts | assert.rs |
+| buffer.ts | buffer.rs (stream helpers follow with stream.ts) |
 | cancellation.ts | cancellation.rs |
+| charCode.ts | char_code.rs |
 | collections.ts | collections.rs |
 | comparers.ts | comparers.rs |
 | equals.ts | equals.rs |
 | errors.ts | errors.rs |
 | event.ts | event.rs (core, timers, relay, multiplexer, buffer, chain, async emitter, promise and raw emitter bridges) |
+| extpath.ts | extpath.rs |
 | functional.ts | functional.rs |
 | hash.ts | hash.rs |
 | lazy.ts | lazy.rs |
@@ -25,8 +28,10 @@ ported.
 | linkedList.ts | linked_list.rs |
 | map.ts | map.rs |
 | marshallingIds.ts | marshalling_ids.rs |
+| network.ts | network.rs |
 | path.ts | path.rs |
 | platform.ts | platform.rs |
+| resources.ts | resources.rs |
 | sequence.ts | sequence.rs |
 | stopwatch.ts | stopwatch.rs |
 | strings.ts | strings.rs |
@@ -46,5 +51,11 @@ ported.
 
 ## Next files in src/vs/base/common
 
+The full tree has 11754 TypeScript files. The port proceeds file by file, starting with the base
+layer and then platform, editor, workbench, code, server and sessions.
+
 - event.ts remainder: EventBufferer, DebounceEmitter, MicrotaskEmitter, leak warning helpers, observable bridges
-- observable.ts and the rest of src/vs: platform, editor, workbench, code, server, sessions
+- observable.ts (the file imports observableInternal, which needs its own folder port)
+- Remaining base/common modules, for example async.ts, types.ts, objects.ts, iterator.ts,
+  ternarySearchTree.ts, filters.ts, fuzzyScorer.ts, glob.ts, json.ts, color.ts, stream.ts,
+  keyCodes.ts, labels.ts, paging.ts, validation.ts, date.ts, htmlContent.ts, ternarySearchTree.ts
