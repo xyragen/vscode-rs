@@ -60,6 +60,7 @@ pub mod resources;
 pub mod search;
 pub mod sequence;
 pub mod severity;
+pub mod sse_parser;
 pub mod stopwatch;
 pub mod strings;
 pub mod tf_idf;
