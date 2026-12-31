@@ -68,3 +68,4 @@ pub mod uint;
 pub mod uri;
 pub mod uri_template;
 pub mod uuid;
+pub mod zip;
