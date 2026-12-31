@@ -10,9 +10,8 @@
 
 //! Port of src/vs/base/common/equals.ts.
 //!
-//! The JSON and dynamic object based helpers (`structuralEquals`, `getStructuralKey`,
-//! `jsonStringifyEquals`) rely on JavaScript object reflection and are not ported. The typed
-//! equality helpers are available.
+//! TypeScript compares arbitrary values with reflection. The Rust port uses [`JsonValue`] for the
+//! structural helpers (`structural_equals`, `get_structural_key`, `json_stringify_equals`).
 
 use std::sync::Arc;
 
@@ -79,6 +78,148 @@ pub fn equals_if_defined_c<T: 'static>(equals: EqualityComparer<T>) -> EqualityC
     Arc::new(move |v1, v2| equals_if_defined(v1.as_ref(), v2.as_ref(), |a, b| equals(a, b)))
 }
 
+/// JSON like value used by the structural and JSON stringify helpers. Objects keep insertion
+/// order so JSON output matches JavaScript objects. Structural comparison ignores object key order.
+#[derive(Debug, Clone, PartialEq)]
+pub enum JsonValue {
+    Null,
+    Bool(bool),
+    Number(f64),
+    String(String),
+    Array(Vec<JsonValue>),
+    Object(Vec<(String, JsonValue)>),
+}
+
+/// Compares two values recursively. Arrays are ordered, object keys are unordered and primitive
+/// values use strict equality.
+pub fn structural_equals(a: &JsonValue, b: &JsonValue) -> bool {
+    match (a, b) {
+        (JsonValue::Null, JsonValue::Null) => true,
+        (JsonValue::Bool(a), JsonValue::Bool(b)) => a == b,
+        (JsonValue::Number(a), JsonValue::Number(b)) => a == b,
+        (JsonValue::String(a), JsonValue::String(b)) => a == b,
+        (JsonValue::Array(a), JsonValue::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(left, right)| structural_equals(left, right))
+        }
+        (JsonValue::Object(a), JsonValue::Object(b)) => {
+            if a.len() != b.len() {
+                return false;
+            }
+            a.iter().all(|(key, value)| {
+                b.iter()
+                    .any(|(other_key, other_value)| other_key == key && structural_equals(value, other_value))
+            })
+        }
+        _ => false,
+    }
+}
+
+/// Returns an equality comparer that uses [`structural_equals`].
+pub fn structural_equals_c() -> EqualityComparer<JsonValue> {
+    Arc::new(|a, b| structural_equals(a, b))
+}
+
+fn stringify_string(value: &str, result: &mut String) {
+    result.push('"');
+    for ch in value.chars() {
+        match ch {
+            '"' => result.push_str("\\\""),
+            '\\' => result.push_str("\\\\"),
+            '\u{0008}' => result.push_str("\\b"),
+            '\u{000c}' => result.push_str("\\f"),
+            '\n' => result.push_str("\\n"),
+            '\r' => result.push_str("\\r"),
+            '\t' => result.push_str("\\t"),
+            c if (c as u32) < 0x20 => result.push_str(&format!("\\u{:04x}", c as u32)),
+            c => result.push(c),
+        }
+    }
+    result.push('"');
+}
+
+fn stringify_number(value: f64, result: &mut String) {
+    if !value.is_finite() {
+        result.push_str("null");
+    } else if value == 0.0 {
+        result.push('0');
+    } else if value.fract() == 0.0 && value.abs() < 1e21 {
+        result.push_str(&format!("{}", value as i64));
+    } else {
+        result.push_str(&format!("{}", value));
+    }
+}
+
+fn stringify_into(value: &JsonValue, result: &mut String) {
+    match value {
+        JsonValue::Null => result.push_str("null"),
+        JsonValue::Bool(value) => result.push_str(if *value { "true" } else { "false" }),
+        JsonValue::Number(value) => stringify_number(*value, result),
+        JsonValue::String(value) => stringify_string(value, result),
+        JsonValue::Array(items) => {
+            result.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    result.push(',');
+                }
+                stringify_into(item, result);
+            }
+            result.push(']');
+        }
+        JsonValue::Object(entries) => {
+            result.push('{');
+            for (index, (key, value)) in entries.iter().enumerate() {
+                if index > 0 {
+                    result.push(',');
+                }
+                stringify_string(key, result);
+                result.push(':');
+                stringify_into(value, result);
+            }
+            result.push('}');
+        }
+    }
+}
+
+/// Serializes a value like `JSON.stringify` does for plain JSON values.
+pub fn json_stringify(value: &JsonValue) -> String {
+    let mut result = String::new();
+    stringify_into(value, &mut result);
+    result
+}
+
+fn normalized_json(value: &JsonValue) -> JsonValue {
+    match value {
+        JsonValue::Array(items) => {
+            JsonValue::Array(items.iter().map(normalized_json).collect())
+        }
+        JsonValue::Object(entries) => {
+            let mut sorted: Vec<(String, JsonValue)> = entries
+                .iter()
+                .map(|(key, value)| (key.clone(), normalized_json(value)))
+                .collect();
+            sorted.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
+            JsonValue::Object(sorted)
+        }
+        other => other.clone(),
+    }
+}
+
+/// Returns a key such that two values have the same key exactly when they are structurally equal.
+/// Object keys are sorted so the key does not depend on insertion order.
+pub fn get_structural_key(value: &JsonValue) -> String {
+    json_stringify(&normalized_json(value))
+}
+
+/// Compares two values by their JSON text. Object key order matters here.
+pub fn json_stringify_equals(a: &JsonValue, b: &JsonValue) -> bool {
+    json_stringify(a) == json_stringify(b)
+}
+
+/// Returns an equality comparer that uses [`json_stringify_equals`].
+pub fn json_stringify_equals_c() -> EqualityComparer<JsonValue> {
+    Arc::new(|a, b| json_stringify_equals(a, b))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,5 +268,86 @@ mod tests {
         assert!(optional(&None, &None));
         assert!(optional(&Some(3), &Some(3)));
         assert!(!optional(&Some(3), &None));
+    }
+
+    fn object(entries: Vec<(&str, JsonValue)>) -> JsonValue {
+        JsonValue::Object(
+            entries
+                .into_iter()
+                .map(|(key, value)| (key.to_string(), value))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn structural_equals_compares_arrays_ordered_and_objects_unordered() {
+        let a = object(vec![
+            ("a", JsonValue::Number(1.0)),
+            (
+                "b",
+                JsonValue::Array(vec![JsonValue::Bool(true), JsonValue::Null]),
+            ),
+        ]);
+        let b = object(vec![
+            (
+                "b",
+                JsonValue::Array(vec![JsonValue::Bool(true), JsonValue::Null]),
+            ),
+            ("a", JsonValue::Number(1.0)),
+        ]);
+        assert!(structural_equals(&a, &b));
+        assert!(!structural_equals(
+            &JsonValue::Array(vec![JsonValue::Number(1.0), JsonValue::Number(2.0)]),
+            &JsonValue::Array(vec![JsonValue::Number(2.0), JsonValue::Number(1.0)])
+        ));
+        assert!(!structural_equals(&JsonValue::Number(1.0), &JsonValue::String("1".to_string())));
+        assert!(!structural_equals(
+            &object(vec![("a", JsonValue::Null)]),
+            &object(vec![("a", JsonValue::Null), ("b", JsonValue::Null)])
+        ));
+        let comparer = structural_equals_c();
+        assert!(comparer(&a, &b));
+    }
+
+    #[test]
+    fn structural_key_matches_structural_equality() {
+        let a = object(vec![
+            ("b", JsonValue::Array(vec![JsonValue::Bool(true), JsonValue::Null])),
+            ("a", JsonValue::Number(1.0)),
+        ]);
+        let b = object(vec![
+            ("a", JsonValue::Number(1.0)),
+            ("b", JsonValue::Array(vec![JsonValue::Bool(true), JsonValue::Null])),
+        ]);
+        assert_eq!(get_structural_key(&a), "{\"a\":1,\"b\":[true,null]}");
+        assert_eq!(get_structural_key(&a), get_structural_key(&b));
+        let c = object(vec![
+            ("a", JsonValue::Number(2.0)),
+            ("b", JsonValue::Array(vec![JsonValue::Bool(true), JsonValue::Null])),
+        ]);
+        assert_ne!(get_structural_key(&a), get_structural_key(&c));
+    }
+
+    #[test]
+    fn json_stringify_matches_on_text_and_escapes_strings() {
+        let a = object(vec![("a", JsonValue::Number(1.0)), ("b", JsonValue::Number(2.0))]);
+        let b = object(vec![("b", JsonValue::Number(2.0)), ("a", JsonValue::Number(1.0))]);
+        assert!(!json_stringify_equals(&a, &b));
+        assert!(structural_equals(&a, &b));
+        assert!(json_stringify_equals(&a, &a.clone()));
+        let comparer = json_stringify_equals_c();
+        assert!(!comparer(&a, &b));
+
+        let text = JsonValue::String("a\"b\\c\nd\u{0001}".to_string());
+        assert_eq!(json_stringify(&text), "\"a\\\"b\\\\c\\nd\\u0001\"");
+        assert_eq!(
+            json_stringify(&JsonValue::Array(vec![
+                JsonValue::Bool(false),
+                JsonValue::Number(1.5),
+                JsonValue::Number(-0.0),
+                JsonValue::Number(f64::NAN),
+            ])),
+            "[false,1.5,0,null]"
+        );
     }
 }
