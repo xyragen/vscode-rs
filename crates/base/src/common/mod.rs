@@ -27,6 +27,7 @@ pub mod lifecycle;
 pub mod linked_list;
 pub mod map;
 pub mod marshalling_ids;
+pub mod network;
 pub mod path;
 pub mod platform;
 pub mod sequence;
