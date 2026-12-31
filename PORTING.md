@@ -22,6 +22,7 @@ ported.
 | collections.ts | collections.rs |
 | comparers.ts | comparers.rs |
 | controlFlow.ts | control_flow.rs |
+| date.ts | date.rs |
 | dataTransfer.ts | data_transfer.rs |
 | envfile.ts | envfile.rs |
 | equals.ts | equals.rs |
@@ -38,6 +39,7 @@ ported.
 | image.ts | image.rs |
 | ime.ts | ime.rs |
 | iterator.ts | iterator.rs |
+| labels.ts | labels.rs |
 | json.ts | json.rs |
 | layout.ts | layout.rs |
 | lazy.ts | lazy.rs |
@@ -50,6 +52,7 @@ ported.
 | mime.ts | mime.rs |
 | navigator.ts | navigator.rs |
 | network.ts | network.rs |
+| normalization.ts | normalization.rs |
 | numbers.ts | numbers.rs |
 | objects.ts | objects.rs |
 | parsers.ts | parsers.rs |
@@ -111,4 +114,4 @@ layer and then platform, editor, workbench, code, server and sessions.
 - observable.ts (the file imports observableInternal, which needs its own folder port)
 - Remaining base/common modules, for example async.ts, types.ts, normalization.ts,
   ternarySearchTree.ts, filters.ts, fuzzyScorer.ts, glob.ts, color.ts, stream.ts,
-  keyCodes.ts, labels.ts, paging.ts, validation.ts, date.ts
+  keyCodes.ts, paging.ts, validation.ts
