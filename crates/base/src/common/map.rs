@@ -1170,7 +1170,9 @@ fn collect_node_values<'a, T>(map: &'a HashMap<NKey, NKeyNode<T>>, result: &mut 
 
 fn print_nkey_map<T: Display>(map: &HashMap<NKey, NKeyNode<T>>, depth: usize, result: &mut String) {
     let indent = "  ".repeat(depth);
-    for (key, node) in map {
+    let mut entries: Vec<(&NKey, &NKeyNode<T>)> = map.iter().collect();
+    entries.sort_by_key(|(key, _)| key.to_string());
+    for (key, node) in entries {
         result.push_str(&format!("{}{}: ", indent, key));
         match node {
             NKeyNode::Branch(inner) => {
