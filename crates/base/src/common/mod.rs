@@ -27,4 +27,5 @@ pub mod map;
 pub mod platform;
 pub mod sequence;
 pub mod stopwatch;
+pub mod strings;
 pub mod uuid;
