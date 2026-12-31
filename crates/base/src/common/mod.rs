@@ -73,6 +73,7 @@ pub mod sse_parser;
 pub mod stopwatch;
 pub mod strings;
 pub mod ternary_search_tree;
+pub mod types;
 pub mod tf_idf;
 pub mod themables;
 pub mod uint;
