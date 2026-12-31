@@ -11,6 +11,7 @@
 //! Port of src/vs/base/common.
 
 pub mod arrays;
+pub mod arrays_find;
 pub mod assert;
 pub mod buffer;
 pub mod cache;
@@ -41,6 +42,7 @@ pub mod objects;
 pub mod path;
 pub mod platform;
 pub mod ports;
+pub mod prefix_tree;
 pub mod range;
 pub mod resources;
 pub mod search;
@@ -48,6 +50,7 @@ pub mod sequence;
 pub mod severity;
 pub mod stopwatch;
 pub mod strings;
+pub mod tf_idf;
 pub mod uint;
 pub mod uri;
 pub mod uuid;
