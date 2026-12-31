@@ -149,6 +149,11 @@ impl VSBuffer {
         write_u32_be(&mut self.buffer, value, offset);
     }
 
+    /// Reads a little endian 16 bit integer.
+    pub fn read_u16_le(&self, offset: usize) -> u16 {
+        read_u16_le(&self.buffer, offset)
+    }
+
     /// Reads a little endian 32 bit integer.
     pub fn read_u32_le(&self, offset: usize) -> u32 {
         read_u32_le(&self.buffer, offset)
@@ -157,6 +162,11 @@ impl VSBuffer {
     /// Writes a little endian 32 bit integer.
     pub fn write_u32_le(&mut self, value: u32, offset: usize) {
         write_u32_le(&mut self.buffer, value, offset);
+    }
+
+    /// Writes a little endian 16 bit integer.
+    pub fn write_u16_le(&mut self, value: u16, offset: usize) {
+        write_u16_le(&mut self.buffer, value, offset);
     }
 
     /// Reads one byte.
