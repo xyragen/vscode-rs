@@ -23,6 +23,7 @@ pub mod comparers;
 pub mod console;
 pub mod control_flow;
 pub mod data_transfer;
+pub mod date;
 pub mod envfile;
 pub mod equals;
 pub mod errors;
