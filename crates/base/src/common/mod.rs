@@ -40,6 +40,7 @@ pub mod image;
 pub mod ime;
 pub mod iterator;
 pub mod json;
+pub mod labels;
 pub mod layout;
 pub mod lazy;
 pub mod lifecycle;
