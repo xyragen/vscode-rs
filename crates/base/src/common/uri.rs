@@ -569,7 +569,8 @@ fn is_path_char_allowed(character: char) -> bool {
     character.is_ascii_alphanumeric() || matches!(character, '_' | '.' | '~' | '/' | '-')
 }
 
-fn encode_uri_component(value: &str) -> String {
+/// Percent encodes a string like JavaScript `encodeURIComponent` does.
+pub fn encode_uri_component(value: &str) -> String {
     const UNESCAPED: &[u8] =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()";
     let mut result = String::with_capacity(value.len());
