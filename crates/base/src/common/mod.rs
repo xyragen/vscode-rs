@@ -12,6 +12,7 @@
 
 pub mod arrays;
 pub mod assert;
+pub mod buffer;
 pub mod cancellation;
 pub mod char_code;
 pub mod collections;
